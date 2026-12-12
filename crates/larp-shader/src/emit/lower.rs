@@ -5192,6 +5192,21 @@ impl<'a> Lower<'a> {
         }
     }
 
+    /// Source `k` (`op`) as bits, with any SDWA selection and no operand
+    /// modifiers ([`Self::modified_src_bits`] applies those).
+    fn src_bits(&mut self, inst: &Inst, k: usize, op: &Operand) -> Result<V, Why> {
+        match self.src0 {
+            Some(x) if k == 0 => Ok(x),
+            _ => {
+                let x = self.operand(inst, op)?;
+                Ok(match Self::sdwa_src(inst, k) {
+                    Some((sel, sext)) => self.select_bits(x, sel, sext),
+                    None => x,
+                })
+            }
+        }
+    }
+
     fn unary(&mut self, op: u32, f: V) -> V {
         self.s.op(
             self.cur,

@@ -2570,7 +2570,8 @@ pub(crate) fn line(frames: f64) {
     ways::line(frames);
 }
 
-#[cfg(test)]
+// (its one test needs a diagnostics build)
+#[cfg(all(test, feature = "diagnostics"))]
 mod tests {
     use super::*;
 

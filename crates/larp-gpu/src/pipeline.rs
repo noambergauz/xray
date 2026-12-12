@@ -299,7 +299,7 @@ impl Shader {
         Arc::new(Shader {
             stage,
             hash: hash.to_owned(),
-            container: Vec::new(),
+            container: Arc::from([]),
             translated: cell,
             quad: OnceLock::new(),
             unreplaced: fallback,
