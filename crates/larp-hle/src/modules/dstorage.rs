@@ -578,6 +578,21 @@ fn dstorage_workers_for(ram_gib: Option<u64>, parallelism: usize) -> usize {
     parallelism.max(1).min(memory_cap(ram_gib))
 }
 
+/// The most workers started where `LARP_DSTORAGE_WORKERS` is not set.
+///
+/// While the title plays every processor is busy with its own threads, and
+/// each worker beyond these takes from them: on a Ryzen 7 5800X3D with 32 GB
+/// four in place of twelve brought the frame rate from 30.6 to 31.6 and the
+/// 1 % low from 16.3 to 17.9 fps, and the world was there as soon.
+/// (From iceboerg00/larp-amd 4.7, GPL-3.0.)
+const DEFAULT_WORKERS_AT_MOST: usize = 4;
+
+/// The workers started where `LARP_DSTORAGE_WORKERS` is not set: what the
+/// memory allows, at most [`DEFAULT_WORKERS_AT_MOST`].
+fn default_workers(ram_gib: Option<u64>, parallelism: usize) -> usize {
+    dstorage_workers_for(ram_gib, parallelism).min(DEFAULT_WORKERS_AT_MOST)
+}
+
 /// The scheduler, with its workers started on first use; `None` if not
 /// even one worker could start.
 fn scheduler() -> Option<&'static Scheduler> {
@@ -606,7 +621,7 @@ fn scheduler() -> Option<&'static Scheduler> {
         .as_ref()?;
     STARTED.call_once(|| {
         let parallelism = std::thread::available_parallelism().map_or(4, |n| n.get());
-        let default_workers = dstorage_workers_for(total_ram_gib(), parallelism);
+        let default_workers = default_workers(total_ram_gib(), parallelism);
         let workers = std::env::var("LARP_DSTORAGE_WORKERS")
             .or_else(|_| std::env::var("DARNER_DSTORAGE_WORKERS"))
             .ok()
@@ -1775,6 +1790,16 @@ mod queue_tests {
         assert_eq!(dstorage_workers_for(None, 12), 8);
         assert_eq!(dstorage_workers_for(Some(32), 4), 4);
         assert_eq!(dstorage_workers_for(Some(16), 0), 1);
+    }
+
+    #[test]
+    fn unset_workers_are_four_at_most() {
+        assert_eq!(default_workers(Some(31), 16), 4);
+        assert_eq!(default_workers(Some(128), 32), 4);
+        assert_eq!(default_workers(Some(15), 16), 4);
+        assert_eq!(default_workers(None, 12), 4);
+        assert_eq!(default_workers(Some(32), 2), 2);
+        assert_eq!(default_workers(Some(16), 0), 1);
     }
 
     fn test_lanes(staging: u64) -> Lanes {
