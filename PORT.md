@@ -109,6 +109,22 @@ Not chosen in this port, but worth a look in the next one:
 - `ddeceb8c38e9dfc7f1c6ef72dceb47b1b32aceeb`: wave32 `lane_uniform` fix; may
   matter for the branch's AMD wave32 retries.
 
+## From iceboerg00/larp-amd (2026-12-13)
+
+Not upstream: taken by hand from the fork's `main` at
+`3b762b79` (amd-4.7.3), whose 4.7 is one squashed commit, so the first
+column names the fork commit and the file the change was lifted from.
+
+| Fork | Status | Branch | Cache | Subject | Notes |
+|---|---|---|---|---|---|
+| `5414ec2a` `larp-hle/src/modules/dstorage.rs` | ported | `a7638e26` |  | DirectStorage: at most 4 workers unless `LARP_DSTORAGE_WORKERS` asks |  |
+| `5414ec2a` `larp-gpu/src/descriptor/host.rs`, `draw.rs` | ported | see `git log` |  | The pass over the heap's buffer views does not name the slots it makes for the next pass | left out the fork's `LARP_PASS_ECHO=1` switch back to the old way |
+
+Candidates for later: the deferred list translation (`LARP_DEFER_LISTS`,
+`LARP_THIN_PRIORITY`; take it from upstream larpcity/larp#3863 rather than
+the fork), submit-ahead (#5706), heap/object direct (#5707, overlaps this
+branch's #1931 direct feed), GPU detiling of BC mips (`detile_gpu.rs`).
+
 ## Earlier ports
 
 Commits brought in before 2026-12-12, from the `(cherry picked from commit ...)`

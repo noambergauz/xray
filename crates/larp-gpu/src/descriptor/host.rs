@@ -1408,7 +1408,9 @@ impl HostHeap {
             }
             buffers.remove(&index)
         };
-        if was {
+        // A slot the pass over the heap's buffer views makes on this thread
+        // is not named for the next pass ([`names_for_next_pass`]).
+        if names_for_next_pass(was) {
             self.changed
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
@@ -4397,9 +4399,56 @@ fn give_back<T>(
     old
 }
 
+thread_local! {
+    /// Whether this thread is inside the walk of slots of the pass over the
+    /// heap's buffer views (`crate::draw`), see [`HostHeap::note_buffer`].
+    static IN_HEAP_PASS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether a buffer-view slot noted on this thread with `was` (it held, or
+/// now holds, a buffer view) is named for the next pass over the heap's
+/// buffer views. Not when the pass itself made it: the pass is looking at
+/// that slot now, and naming it only made the next pass look again and find
+/// it the same (in the fork's runs half of the 900 slots a pass looked at,
+/// 1.5 ms of 7 a frame). A title write on another thread names its slot as
+/// before. (Adapted from iceboerg00/larp-amd 4.7, itself from
+/// larp-amd-refined d7f9d664, both GPL-3.0.)
+fn names_for_next_pass(was: bool) -> bool {
+    was && !IN_HEAP_PASS.with(std::cell::Cell::get)
+}
+
+/// Marks this thread as walking the pass's slots until dropped.
+pub(crate) struct HeapPassWalk;
+
+impl HeapPassWalk {
+    pub(crate) fn enter() -> Self {
+        IN_HEAP_PASS.with(|c| c.set(true));
+        Self
+    }
+}
+
+impl Drop for HeapPassWalk {
+    fn drop(&mut self) {
+        IN_HEAP_PASS.with(|c| c.set(false));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slots_the_heap_pass_makes_are_not_named_for_the_next_pass() {
+        assert!(names_for_next_pass(true), "a title write names its slot");
+        assert!(!names_for_next_pass(false));
+        {
+            let _walk = HeapPassWalk::enter();
+            assert!(!names_for_next_pass(true), "the pass's own make names nothing");
+            // Another thread (a title write during the pass) still names its slot.
+            assert!(std::thread::spawn(|| names_for_next_pass(true)).join().unwrap());
+        }
+        assert!(names_for_next_pass(true), "the walk ends with its guard");
+    }
 
     #[test]
     fn typed_views_reach_the_ray_tile_lists_overflow_within_their_copy() {
