@@ -118,7 +118,7 @@ column names the fork commit and the file the change was lifted from.
 | Fork | Status | Branch | Cache | Subject | Notes |
 |---|---|---|---|---|---|
 | `5414ec2a` `larp-hle/src/modules/dstorage.rs` | ported | `a7638e26` |  | DirectStorage: at most 4 workers unless `LARP_DSTORAGE_WORKERS` asks |  |
-| `5414ec2a` `larp-gpu/src/descriptor/host.rs`, `draw.rs` | ported | see `git log` |  | The pass over the heap's buffer views does not name the slots it makes for the next pass | left out the fork's `LARP_PASS_ECHO=1` switch back to the old way |
+| `5414ec2a` `larp-gpu/src/descriptor/host.rs`, `draw.rs` | ported | `7ac0fb43` |  | The pass over the heap's buffer views does not name the slots it makes for the next pass | left out the fork's `LARP_PASS_ECHO=1` switch back to the old way |
 
 Candidates for later: the deferred list translation (`LARP_DEFER_LISTS`,
 `LARP_THIN_PRIORITY`; take it from upstream larpcity/larp#3863 rather than
