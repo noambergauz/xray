@@ -62,7 +62,7 @@ To watch the opening videos, turn off **Settings → Game → Skip intro videos*
 
 ### In-game settings and performance
 
-- **F9** is the default performance overlay key. It cycles through the compact overlay, the full overlay and off. Both show the running VODKA version, FPS and frame time. The full view plots the last 120 frames and marks hitches with a dot and their duration.
+- **F9** is the default performance overlay key. It cycles through the simple overlay, the full overlay and off. The simple overlay is one line: FPS, the rate with generated frames (FG), frame time, 1% low, GPU and whole-PC CPU load, VRAM and the game's RAM. A memory problem adds a line under it. The full view also shows the running VODKA version and plots the last 120 frames and marks hitches with a dot and their duration.
 - **F10** opens **Graphics**, **Display**, **Controls**, **Key bindings**, **DualSense**, **Controller** and **Advanced**. Click a tab, scroll the list and drag sliders, or use Tab and the arrow keys. On a controller, use the shoulder buttons and D-pad. The info panel shows when each change takes effect. Set the resolution in the launcher before starting the game.
 - To restore one setting, choose **Reset to default**, press Delete or use X on a controller. An orange dot marks a saved value that differs from the default.
 

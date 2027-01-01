@@ -1,4 +1,4 @@
-//! The F9 performance panel: compact, or with everything.
+//! The F9 performance panel: one line of figures, or everything.
 
 use crate::canvas::Picture;
 use crate::geometry::Size;
@@ -8,8 +8,10 @@ use crate::{Limiter, Vram};
 mod draw;
 mod graph;
 mod layout;
+mod strip;
 
 use layout::Layout;
+use strip::Strip;
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct PerfView {
@@ -18,17 +20,31 @@ pub struct PerfView {
     /// The title's own frames a second, over the last second.
     pub fps: Option<f32>,
     pub frame_ms: Option<f32>,
-    /// The last frames' times in milliseconds, oldest first.
+    /// The last frames' times in milliseconds, oldest first. Only the full
+    /// panel plots them.
     pub frames_ms: Vec<f32>,
     /// What reaches the screen while frame generation runs.
     pub frame_generation: Option<FrameGeneration>,
     /// The size rendered at and the size put out.
     pub render: Option<([u32; 2], [u32; 2])>,
     pub lows: Option<Lows>,
-    /// In the compact panel only memory problems are handed over.
+    /// In the simple panel only memory problems are handed over.
     pub limiter: Option<Limiter>,
-    /// Everything else; `None` draws the compact panel.
+    /// What the simple panel says of the PC.
+    pub load: Load,
+    /// Everything else; `None` draws the simple panel.
     pub full: Option<Box<Full>>,
+}
+
+/// The PC's figures in the simple panel. The full one has its own in [`Full`].
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Load {
+    pub gpu_percent: Option<f32>,
+    /// Of all processors, the whole PC.
+    pub cpu_percent: Option<f32>,
+    /// The card's memory in use and the most it should be; 0 if not known.
+    pub vram: (u64, u64),
+    pub ram: u64,
 }
 
 /// The last minute's slowest frames, as frame times.
@@ -87,7 +103,10 @@ pub struct Pipelines {
 
 impl PerfView {
     pub fn size(&self) -> Size {
-        Layout::new(self).size
+        match &self.full {
+            Some(full) => Layout::new(self, full).size,
+            None => Strip::new(self).size,
+        }
     }
 
     pub fn draw(&self, theme: &Theme, scale: f32) -> Picture {
@@ -95,7 +114,10 @@ impl PerfView {
     }
 
     pub fn draw_with_opacity(&self, theme: &Theme, scale: f32, opacity: u32) -> Picture {
-        Layout::new(self).draw(theme, scale, opacity)
+        match &self.full {
+            Some(full) => Layout::new(self, full).draw(theme, scale, opacity),
+            None => Strip::new(self).draw(theme, scale, opacity),
+        }
     }
 }
 
@@ -105,13 +127,17 @@ mod tests {
     use super::layout::Block;
     use crate::Pool;
 
+    fn layout(view: &PerfView) -> Layout<'_> {
+        Layout::new(view, view.full.as_deref().unwrap())
+    }
+
     #[test]
     fn whole_pc_load_changes_color_without_moving_ram() {
         let geometry = |pc| {
             let cpu = Some(Cpu { own: 69.0, pc, busiest_thread: None });
             let full = Some(Box::new(Full { cpu, ..Full::default() }));
             let view = PerfView { full, ..PerfView::default() };
-            let layout = Layout::new(&view);
+            let layout = layout(&view);
             assert!(layout.blocks.iter().any(|(_, block)| matches!(
                 block, Block::Meter { label: "Whole PC", warn, .. } if *warn == (pc >= 90.0)
             )));
@@ -140,17 +166,14 @@ mod tests {
             lows: Some(Lows { one_percent_ms: 19.6, tenth_percent_ms: 26.3, longest_ms: 41.7 }),
             ..PerfView::default()
         };
-        assert_eq!(v.size(), Size::new(280.0, 119.0));
         check_size(&v, 1.23);
         v.frame_generation = Some(FrameGeneration { backend: "DLSS".into(), ratio: 2.0, fps: 124.0 });
-        assert_eq!(v.size(), Size::new(280.0, 119.0));
         v.limiter = Some(Limiter {
             headline: "VRAM nearly full".into(), figure: None, tip: Some("Lower texture quality".into()), urgent: true,
         });
-        assert!(v.size().height > 119.0);
         check_size(&v, 0.82);
         v.full = Some(Box::default());
-        let sparse = Layout::new(&v);
+        let sparse = layout(&v);
         assert_eq!(sparse.size.width, 316.0);
         assert!(!sparse.blocks.iter().any(|(_, b)| matches!(b, Block::Graph(_) | Block::Memory(_))));
         assert!(sparse.blocks.iter().any(|(_, b)| matches!(b, Block::Lows(_))));
@@ -158,7 +181,7 @@ mod tests {
         let full = v.full.as_mut().unwrap();
         full.cpu = Some(Cpu { own: 46.0, pc: 92.0, busiest_thread: Some(90.0) });
         full.vram = Some(Vram { target: Some(7 << 30), budget: 8 << 30, ..Vram::default() });
-        let layout = Layout::new(&v);
+        let layout = layout(&v);
         assert!(layout.size.height > before);
         assert_eq!(layout.blocks.iter().filter(|(_, b)| matches!(b, Block::Meter { warn: true, .. })).count(), 2);
         assert!(layout.blocks.iter().any(|(_, b)| matches!(b, Block::Line { label: "Windows budget", .. })));
@@ -169,63 +192,28 @@ mod tests {
     }
 
     #[test]
-    fn compact_graph_ends_at_the_corners_and_joins_the_warning() {
-        let mut v = PerfView {
-            fps: Some(62.0), frame_ms: Some(16.1), render: Some(([1280, 720], [1920, 1080])),
-            ..Default::default()
-        };
-        for n in [1, 120] {
-            v.frames_ms = vec![16.1; n];
-            for ratio in [1.0, 2.0, 3.0, 4.0] {
-                v.frame_generation = (ratio > 1.0).then(|| FrameGeneration {
-                    backend: "DLSS".into(), ratio, fps: 62.0 * ratio,
-                });
-                let layout = Layout::new(&v);
-                assert_eq!(layout.size, Size::new(280.0, 180.0));
-                let (r, Block::Graph(_)) = layout.blocks.last().unwrap() else { panic!() };
-                assert_eq!((r.x, r.y, r.width, r.height), (0.0, 117.0, 280.0, 63.0));
-                let picture = v.draw(&Theme::EMBER, 1.0);
-                assert!(!picture.span(picture.height - 1).contains(&0));
-            }
-        }
-        v.limiter = Some(Limiter {
-            headline: "VRAM nearly full".into(), figure: None, tip: None, urgent: true,
-        });
-        let layout = Layout::new(&v);
-        let [.., (strip, Block::Limiter { .. }), (graph, Block::Graph(_))] = layout.blocks.as_slice() else { panic!() };
-        assert_eq!(strip.bottom(), graph.y);
-        assert_eq!(graph.bottom(), layout.size.height);
-        let without_graph = strip.bottom() + 12.0;
-        v.frames_ms.clear();
-        assert_eq!(v.size().height, without_graph);
-    }
-
-    #[test]
     fn generation_without_render_size_keeps_the_badge_and_real_rate() {
         let mut v = PerfView {
             fps: Some(312.0), frame_ms: Some(3.2), frames_ms: vec![3.2; 120],
             frame_generation: Some(FrameGeneration { backend: String::new(), ratio: 4.0, fps: 1248.0 }),
+            full: Some(Box::default()),
             ..Default::default()
         };
-        let layout = Layout::new(&v);
-        assert!(matches!(layout.blocks.as_slice(), [
+        assert!(matches!(layout(&v).blocks.as_slice(), [
             (_, Block::Header(_)), (_, Block::Rate { displayed: 1248.0, real: Some(312.0) }),
-            (_, Block::Resolution(None, Some(_))), (_, Block::Graph(_)),
+            (_, Block::Resolution(None, Some(_))), (_, Block::Graph(_)), ..
         ]));
         check_size(&v, 11.0 / 13.5);
         v.frame_generation = None;
-        assert!(matches!(Layout::new(&v).blocks.as_slice(), [
-            (_, Block::Header(_)), (_, Block::Rate { displayed: 312.0, real: None }), (_, Block::Graph(_)),
-        ]));
-        v.full = Some(Box::default());
-        let full = Layout::new(&v);
+        let full = layout(&v);
+        assert!(matches!(full.blocks[1].1, Block::Rate { displayed: 312.0, real: None }));
         assert!(matches!(&full.blocks[2], (r, Block::Graph(_)) if r.height == 105.0 && r.y == 89.0));
     }
 
     #[test]
     fn extremes_and_long_text_render() {
         let long = "A very long name × ".repeat(20);
-        let v = PerfView {
+        let mut v = PerfView {
             version: long.clone(),
             fps: Some(f32::MAX),
             frame_ms: Some(f32::INFINITY),
@@ -246,7 +234,10 @@ mod tests {
                 pipelines: Pipelines { ready: u64::MAX, making: u64::MAX, queued: u64::MAX },
                 ..Full::default()
             })),
+            load: Load { gpu_percent: Some(f32::NAN), cpu_percent: Some(f32::MAX), vram: (u64::MAX, 1), ram: u64::MAX },
         };
+        check_size(&v, 1.0);
+        v.full = None;
         check_size(&v, 1.0);
     }
 }

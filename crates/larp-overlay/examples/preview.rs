@@ -2,7 +2,7 @@
 //! Run `cargo run -p larp-overlay --example preview -- ember 1.25 output`.
 //! A theme may also be a full launcher theme string. The same scale applies to every view.
 
-use larp_overlay::perf::{Cpu, FrameGeneration, FrameWarp, Full, Lows, Pipelines};
+use larp_overlay::perf::{Cpu, FrameGeneration, FrameWarp, Full, Load, Lows, Pipelines};
 use larp_overlay::settings::{Control, Info, Row, Setting, Status, Tag};
 use larp_overlay::{KeyHint, Limiter, Notice, PerfView, Picture, Pool, SettingsView, Theme, Vram};
 use std::error::Error;
@@ -67,6 +67,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         frame_ms: Some(16.1),
         render: Some(([1280, 720], [1920, 1080])),
         lows: Some(Lows { one_percent_ms: 38.8, tenth_percent_ms: 41.7, longest_ms: 41.7 }),
+        load: Load { gpu_percent: Some(97.0), cpu_percent: Some(52.0), vram: (mb(6554), mb(7373)), ram: mb(11469) },
         ..Default::default()
     };
     let mut full = full();
@@ -107,8 +108,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         version: perf.version.clone(), ..Default::default()
     };
     save("f9-compact-four-digits", fast.draw(&theme, scale))?;
+    save("f9-compact-unknown", PerfView::default().draw(&theme, scale))?;
+    perf.load.vram = (mb(7475), mb(7373));
     perf.limiter = Some(Limiter {
-        headline: "VRAM nearly full".into(), figure: Some("7.1 of 7.2 GB".into()),
+        headline: "VRAM is full".into(), figure: Some("7.3 of 7.2 GB".into()),
         tip: Some("Lower the texture quality or upscaling mode".into()), urgent: true,
     });
     save("f9-compact-4x-vram", perf.draw(&theme, scale))?;

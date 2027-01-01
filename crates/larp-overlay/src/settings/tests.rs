@@ -262,18 +262,22 @@ fn menu_hud_and_notices_share_background_opacity() {
     let progress = Notice::Progress {
         headline: "Preparing shaders".into(), detail: None, done: Some((1, 2)), warning: None,
     };
-    let perf = PerfView { fps: Some(60.0), frames_ms: vec![16.7; 120], ..Default::default() };
+    let simple = PerfView { fps: Some(60.0), frames_ms: vec![16.7; 120], ..Default::default() };
+    let full = PerfView { full: Some(Box::default()), ..simple.clone() };
     for preset in ["paper", "ember"] {
         let theme = Theme::parse(preset);
         for (opacity, alpha) in [(40, 102), (80, 204), (100, 255)] {
-            for p in [
-                page().draw_with_opacity(&theme, 1.0, opacity),
-                perf.draw_with_opacity(&theme, 1.0, opacity),
-                progress.draw_with_opacity(&theme, 1.0, 520.0, opacity),
+            let both = [theme.fg, theme.accent];
+            for (p, inks) in [
+                (page().draw_with_opacity(&theme, 1.0, opacity), &both[..]),
+                (full.draw_with_opacity(&theme, 1.0, opacity), &both[..]),
+                // One line of figures has no accent.
+                (simple.draw_with_opacity(&theme, 1.0, opacity), &both[..1]),
+                (progress.draw_with_opacity(&theme, 1.0, 520.0, opacity), &both[..]),
             ] {
                 assert_eq!(p.alpha[0], 0);
                 assert!(p.alpha.iter().filter(|&&a| a == alpha).count() > p.alpha.len() / 4);
-                for ink in [theme.fg, theme.accent] {
+                for ink in inks {
                     assert!(p.pixels.iter().zip(&p.alpha).any(|(&rgb, &a)| a == 255 && rgb == ink.0),
                         "{preset}, {opacity}, width {}, ink {ink:?}", p.width);
                 }

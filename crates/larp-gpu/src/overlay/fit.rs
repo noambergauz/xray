@@ -138,23 +138,22 @@ mod tests {
         let mut view = larp_overlay::PerfView {
             fps: Some(60.0), render: Some(([1280, 720], [1920, 1080])), ..Default::default()
         };
-        let compact = view.size();
-        view.frames_ms = vec![16.7; 120];
+        let simple = view.size();
         view.frame_generation = Some(larp_overlay::perf::FrameGeneration {
             backend: "DLSS".into(), ratio: 2.0, fps: 120.0,
         });
-        let graph = view.size();
-        for (output, menu, hud, with_graph, banner) in [
-            ((1920, 1080), (1272, 756), (269, 114), (269, 173), (384, 86)),
-            ((2560, 1440), (1696, 1008), (358, 152), (358, 230), (512, 115)),
-            ((3840, 2160), (2544, 1512), (538, 228), (538, 346), (768, 173)),
+        let generating = view.size();
+        for (output, menu, hud, with_generation, banner) in [
+            ((1920, 1080), (1272, 756), (583, 27), (648, 27), (384, 86)),
+            ((2560, 1440), (1696, 1008), (777, 36), (863, 36), (512, 115)),
+            ((3840, 2160), (2544, 1512), (1165, 54), (1295, 54), (768, 173)),
         ] {
             let pixels = |size: Size, fit: Fit| {
                 ((size.width * fit.scale).round() as u32, (size.height * fit.scale).round() as u32)
             };
             assert_eq!(pixels(SIZE, settings(output, 100).unwrap()), menu);
-            assert_eq!(pixels(compact, corner(output, compact, 100, PanelPosition::TopLeft).unwrap()), hud);
-            assert_eq!(pixels(graph, corner(output, graph, 100, PanelPosition::TopLeft).unwrap()), with_graph);
+            assert_eq!(pixels(simple, corner(output, simple, 100, PanelPosition::TopLeft).unwrap()), hud);
+            assert_eq!(pixels(generating, corner(output, generating, 100, PanelPosition::TopLeft).unwrap()), with_generation);
             let fit = notice(output, Room::default(), &progress).unwrap();
             assert_eq!(pixels(progress.size(fit.most), fit), banner);
         }

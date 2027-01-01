@@ -2,6 +2,7 @@ use super::{Cpu, FrameGeneration, FrameWarp, Full, Lows, PerfView, Pipelines, Vr
 use crate::text::{self, Face, TextStyle};
 use crate::{Pool, Rect, Size, count};
 
+const WIDTH: f32 = 316.0;
 pub(super) const PAD: f32 = 16.0;
 pub(super) const ROW: f32 = 19.0;
 pub(super) const CAPTION: f32 = 6.0 + ROW;
@@ -47,10 +48,9 @@ pub(super) enum Block<'a> {
 }
 
 impl<'a> Layout<'a> {
-    pub fn new(view: &'a PerfView) -> Self {
-        let full = view.full.as_deref();
-        let width = if full.is_some() { 316.0 } else { 280.0 };
-        let mut layout = Self { size: Size::new(width, 0.0), blocks: Vec::with_capacity(20) };
+    /// The full panel of `view`.
+    pub fn new(view: &'a PerfView, full: &'a Full) -> Self {
+        let mut layout = Self { size: Size::new(WIDTH, 0.0), blocks: Vec::with_capacity(20) };
         layout.push(12.0, ROW, Block::Header(&view.version));
         let fg = view.frame_generation.as_ref();
         if let Some(displayed) = fg.map(|f| f.fps).or(view.fps) {
@@ -59,38 +59,27 @@ impl<'a> Layout<'a> {
         if view.render.is_some() || fg.is_some() {
             layout.push(9.0, ROW, Block::Resolution(view.render, fg));
         }
-        if full.is_some() {
-            if !view.frames_ms.is_empty() {
-                layout.push(10.0, CAPTION + 80.0, Block::Graph(view));
-            }
-            if let Some(lows) = view.lows {
-                layout.push(9.0, ROW * 2.0, Block::Lows(lows));
-            }
+        if !view.frames_ms.is_empty() {
+            layout.push(10.0, CAPTION + 80.0, Block::Graph(view));
+        }
+        if let Some(lows) = view.lows {
+            layout.push(9.0, ROW * 2.0, Block::Lows(lows));
         }
         if let Some(limit) = &view.limiter {
-            let width = width - 2.0 * PAD;
-            // The compact panel has no memory meters to explain a warning.
-            let headline = limit.figure.as_ref().filter(|_| full.is_none())
-                .map(|figure| format!("{}, {figure}", limit.headline));
-            let heading = text::wrap(headline.as_deref().unwrap_or(&limit.headline), TITLE, width, 2);
+            let width = WIDTH - 2.0 * PAD;
+            // Without its figure: the meters below show it.
+            let heading = text::wrap(&limit.headline, TITLE, width, 2);
             let tip = limit.tip.as_deref().filter(|s| !s.is_empty())
                 .map(|s| wrap_tip(s, width)).unwrap_or_default();
             let height = 9.0 + ROW * (heading.len() + tip.len()) as f32 + 10.0;
             layout.push(10.0, height, Block::Limiter { heading, tip, urgent: limit.urgent });
         }
-        if let Some(full) = full {
-            layout.resources(full);
-            if let Some(warp) = &full.frame_warp {
-                layout.warp(warp);
-            }
-            layout.pipelines(full.pipelines);
-            layout.size.height += 14.0;
-        } else if view.frames_ms.is_empty() {
-            layout.size.height += 12.0;
-        } else {
-            let gap = if view.limiter.is_some() { 0.0 } else { 10.0 };
-            layout.push(gap, CAPTION + 38.0, Block::Graph(view));
+        layout.resources(full);
+        if let Some(warp) = &full.frame_warp {
+            layout.warp(warp);
         }
+        layout.pipelines(full.pipelines);
+        layout.size.height += 14.0;
         layout
     }
 
@@ -218,7 +207,7 @@ mod tests {
     fn memory_legend_keeps_long_names_and_bar_order() {
         let pools = ["Streamed", "Textures", "Ray Reconstruction", "Frame generation", "Ray tracing", "Other"]
             .map(|name| Pool { name: name.into(), bytes: 1 << 30 });
-        let width = 316.0 - 2.0 * PAD;
+        let width = WIDTH - 2.0 * PAD;
         let rows: Vec<_> = pool_rows(&pools, width).collect();
         assert_eq!(rows, [&pools[..2], &pools[2..3], &pools[3..4], &pools[4..]]);
         for row in rows {

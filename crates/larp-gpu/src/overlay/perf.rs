@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use larp_overlay::perf::{Cpu, Lows};
 
-/// The panel's size: off, simple (FPS, frame time, 1% low), or full.
+/// The panel's size: off, simple (one line of figures), or full.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Size {
     Off = 0,
@@ -256,8 +256,9 @@ fn thread_sample_matches_the_process_id_and_stays_within_its_record() {
 /// in percent of all the PC's logical processors, and the busiest thread of
 /// this process, in percent of one processor (near 100% that thread is what
 /// holds the frame rate back). `None` until two readings a second apart.
-/// The thread percentage needs at least one thread common to both readings.
-fn cpu_percent() -> Option<Cpu> {
+/// The thread percentage needs at least one thread common to both readings;
+/// `each_thread` off leaves it out and lists no threads.
+fn cpu_percent(each_thread: bool) -> Option<Cpu> {
     use std::sync::Mutex;
 
     /// One reading: when, this process's kernel + user time, and the PC's
@@ -356,6 +357,7 @@ fn cpu_percent() -> Option<Cpu> {
         None
     }
 
+    let threads = || if each_thread { threads() } else { Vec::new() };
     let mut last = LAST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let now = read()?;
     match last.0 {
@@ -434,7 +436,7 @@ mod sampler {
     use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
     use std::time::{Duration, Instant};
 
-    use larp_overlay::perf::{FrameGeneration, FrameWarp, Full, Pipelines};
+    use larp_overlay::perf::{FrameGeneration, FrameWarp, Full, Load, Pipelines};
     use larp_overlay::PerfView;
 
     use crate::overlay::{self, advisor};
@@ -709,11 +711,12 @@ mod sampler {
                 version: overlay::version().into(),
                 fps: rate.map(|(fps, _)| fps as f32),
                 frame_ms: rate.map(|(_, ms)| ms),
-                frames_ms: self.times.iter().copied().collect(),
+                frames_ms: if full { self.times.iter().copied().collect() } else { Vec::new() },
                 frame_generation: rate.and_then(|(fps, _)| self.generated(fg, fps)),
                 render: crate::dlss::dispatch_sizes().map(|[rw, rh, ow, oh]| ([rw, rh], [ow, oh])),
                 lows: super::frame_lows(self.minute.iter().copied()),
                 limiter: diagnosis.filter(|d| full || d.is_memory()).and_then(|d| d.limiter()),
+                load: if full { Load::default() } else { load() },
                 full: full.then(|| Box::new(self.full())),
             }
         }
@@ -724,7 +727,7 @@ mod sampler {
             Full {
                 gpu_percent: super::gpu_busy(),
                 copied_mb: copied.is_finite().then_some(copied),
-                cpu: super::cpu_percent(),
+                cpu: super::cpu_percent(true),
                 ram: crate::host::private_resident(),
                 ram_total: physical_ram(),
                 vram: groups.map(|[local, _]| super::vram(local)),
@@ -732,6 +735,21 @@ mod sampler {
                 frame_warp: crate::framewarp::overlay_stats().map(frame_warp),
                 pipelines: pipelines(crate::pipeline::host_counts()),
             }
+        }
+    }
+
+    /// The simple panel's figures, without the full one's costlier queries.
+    fn load() -> Load {
+        let groups = crate::host::host().and_then(|h| h.video_memory_groups());
+        let vram = groups.map_or((0, 0), |[[budget, used, ..], _]| {
+            let target = crate::cardmem::figures().map(|f| f.target()).filter(|&t| t > 0);
+            (used, target.unwrap_or(budget))
+        });
+        Load {
+            gpu_percent: super::gpu_busy(),
+            cpu_percent: super::cpu_percent(false).map(|cpu| cpu.pc),
+            vram,
+            ram: crate::host::private_resident(),
         }
     }
 
@@ -835,7 +853,7 @@ mod sampler {
         #[test]
         fn graph_retains_twelve_seconds_across_rates_and_snapshots() {
             for fps in [60usize, 120] {
-                let mut s = Sampler::new(Size::Simple as u32, Instant::now());
+                let mut s = Sampler::new(Size::Full as u32, Instant::now());
                 s.record(41.7);
                 for _ in 0..14 * fps {
                     s.record(1000.0 / fps as f32);
@@ -900,13 +918,13 @@ mod sampler {
             assert!(view.full.is_none());
 
             s.times.extend((1..=120).map(|n| n as f32));
-            let compact = s.view();
-            assert_eq!(compact.frames_ms, (1..=120).map(|n| n as f32).collect::<Vec<_>>());
+            // One line of figures plots nothing, but keeps the history for the full panel.
+            assert!(s.view().frames_ms.is_empty());
             s.switch_session(Size::Full as u32);
             let expanded = s.view();
             assert!(expanded.full.is_some());
             assert_eq!(expanded.lows, view.lows);
-            assert_eq!(expanded.frames_ms, compact.frames_ms);
+            assert_eq!(expanded.frames_ms, (1..=120).map(|n| n as f32).collect::<Vec<_>>());
         }
 
         #[test]

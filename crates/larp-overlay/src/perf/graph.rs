@@ -1,5 +1,5 @@
 use super::PerfView;
-use super::draw::{left, low, right};
+use super::draw::{left, right};
 use super::layout::{CAPTION, LABEL, PAD, ROW, VALUE};
 use crate::text::{Face, TextStyle, fit};
 use crate::{Canvas, Point, Rect, Rgb, Theme};
@@ -90,16 +90,8 @@ fn caption(c: &mut Canvas, t: &Theme, r: Rect, view: &PerfView) {
     let y = r.y + CAPTION - ROW / 2.0;
     let label = if view.frame_generation.is_some() { "Real frame time" } else { "Frame time" };
     let start = left(c, r.x + PAD, y, label, LABEL, t.muted);
-    let mut end = r.right() - PAD;
-    if view.full.is_none() {
-        if let Some(lows) = view.lows {
-            let x = right(c, end, y, &low(lows.one_percent_ms), VALUE, t.fg);
-            end = right(c, x, y, "1% low ", LABEL, t.muted) - 10.0;
-        }
-        if let Some(ms) = view.frame_ms {
-            left(c, start, y, &fit(&format!(" {ms:.1} ms"), VALUE, end - start), VALUE, t.fg);
-        }
-    } else if let Some(ms) = view.frame_ms {
+    let end = r.right() - PAD;
+    if let Some(ms) = view.frame_ms {
         right(c, end, y, &fit(&format!("{ms:.1} ms"), VALUE, end - start - 10.0), VALUE, t.fg);
     }
 }
@@ -107,29 +99,25 @@ fn caption(c: &mut Canvas, t: &Theme, r: Rect, view: &PerfView) {
 pub(super) fn draw(c: &mut Canvas, t: &Theme, r: Rect, view: &PerfView) {
     c.surface(r, 0.0, t.panel);
     caption(c, t, r, view);
-    let axis = if view.full.is_some() { AXIS } else { 0.0 };
-    let plot = Rect::new(r.x + axis, r.y + CAPTION, r.width - axis, r.height - CAPTION);
+    let plot = Rect::new(r.x + AXIS, r.y + CAPTION, r.width - AXIS, r.height - CAPTION);
     let (samples, threshold) = trace(&view.frames_ms, plot.width);
     let longest = samples.iter().copied().fold(0.0, f32::max);
     // Keep ordinary frames readable even when a loading stall hits the ceiling.
     let top = (f64::from(longest) * 1.1).clamp(46.0, 100.0);
     let y = |v: f32| (plot.bottom() - (f64::from(v) / top) as f32 * plot.height).clamp(plot.y, plot.bottom());
-    if view.full.is_some() {
-        let mut previous = plot.bottom() - 11.0;
-        right(c, plot.x - 6.0, previous, "ms", STYLE, t.muted);
-        for (time, label) in [(16.7, "17"), (33.3, "33")] {
-            let y = y(time);
-            if previous - y >= 14.0 {
-                right(c, plot.x - 6.0, y, label, STYLE, t.muted);
-                previous = y;
-            }
-            c.fill(Rect::new(plot.x, y - 0.5, plot.width, 1.0), t.line);
+    let mut previous = plot.bottom() - 11.0;
+    right(c, plot.x - 6.0, previous, "ms", STYLE, t.muted);
+    for (time, label) in [(16.7, "17"), (33.3, "33")] {
+        let y = y(time);
+        if previous - y >= 14.0 {
+            right(c, plot.x - 6.0, y, label, STYLE, t.muted);
+            previous = y;
         }
-
-        if !samples.is_empty() && previous == plot.bottom() - 11.0 {
-            let label = fit(&format!("{longest:.0}"), STYLE, AXIS - 9.0);
-            right(c, plot.x - 6.0, y(longest), &label, STYLE, t.muted);
-        }
+        c.fill(Rect::new(plot.x, y - 0.5, plot.width, 1.0), t.line);
+    }
+    if !samples.is_empty() && previous == plot.bottom() - 11.0 {
+        let label = fit(&format!("{longest:.0}"), STYLE, AXIS - 9.0);
+        right(c, plot.x - 6.0, y(longest), &label, STYLE, t.muted);
     }
     if samples.len() < 2 {
         return;
@@ -181,19 +169,17 @@ mod tests {
     }
 
     #[test]
-    fn edge_spikes_survive_the_panel_outline_in_both_sizes() {
-        let mut view = PerfView { frames_ms: vec![16.0; 480], ..Default::default() };
+    fn edge_spikes_survive_the_panel_outline() {
+        let mut view = PerfView { frames_ms: vec![16.0; 480], full: Some(Box::default()), ..Default::default() };
         view.frames_ms[0] = 41.7;
         view.frames_ms[479] = 41.7;
-        for axis in [0, AXIS as usize] {
-            let picture = view.draw(&Theme::EMBER, 1.0);
-            let width = picture.width as usize;
-            for range in [axis..axis + 4, width - 4..width] {
-                let colored_rows = picture.pixels.chunks_exact(width)
-                    .filter(|row| row[range.clone()].contains(&Theme::EMBER.danger.0)).count();
-                assert!(colored_rows >= 5, "only {colored_rows} rows at {range:?}");
-            }
-            view.full = Some(Box::default());
+        let axis = AXIS as usize;
+        let picture = view.draw(&Theme::EMBER, 1.0);
+        let width = picture.width as usize;
+        for range in [axis..axis + 4, width - 4..width] {
+            let colored_rows = picture.pixels.chunks_exact(width)
+                .filter(|row| row[range.clone()].contains(&Theme::EMBER.danger.0)).count();
+            assert!(colored_rows >= 5, "only {colored_rows} rows at {range:?}");
         }
     }
 
@@ -241,20 +227,23 @@ mod tests {
     }
 
     #[test]
-    fn stall_reaches_the_ceiling_without_labels_or_flattening_normal_frames() {
+    fn stall_reaches_the_ceiling_without_flattening_normal_frames() {
         let mut view = PerfView { frames_ms: vec![16.0; 277], ..Default::default() };
         view.frames_ms[138] = 500.0;
         let theme = &Theme::EMBER;
-        let rect = Rect::new(0.0, 0.0, 281.0, CAPTION + 100.0);
+        let axis = AXIS as usize;
+        let width = axis + 281;
+        let rect = Rect::new(0.0, 0.0, width as f32, CAPTION + 100.0);
         let mut canvas = Canvas::new(crate::Size::new(rect.width, rect.height), 1.0, theme.bg);
         draw(&mut canvas, theme, rect, &view);
         let picture = canvas.finish(0.0);
-        let mut plot = picture.pixels.chunks_exact(281).skip(CAPTION as usize);
+        let mut plot = picture.pixels.chunks_exact(width).skip(CAPTION as usize).map(|row| &row[axis..]);
         // Above the 16 ms trace only the narrow spike should disturb the panel.
         assert!(plot.next().unwrap()[132..149].contains(&theme.danger.0));
-        for row in plot.take(81) {
+        // Rows 66 and 67 hold the 33 ms line.
+        for (_, row) in (1..82).zip(plot).filter(|(y, _)| !(66..68).contains(y)) {
             assert!(row[..130].iter().chain(&row[151..]).all(|&pixel| pixel == theme.panel.0));
         }
-        assert_eq!(picture.pixels[(CAPTION as usize + 86) * 281 + 20], theme.panel.mix(theme.accent, 0.2).0);
+        assert_eq!(picture.pixels[(CAPTION as usize + 86) * width + axis + 20], theme.panel.mix(theme.accent, 0.2).0);
     }
 }
