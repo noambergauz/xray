@@ -32,7 +32,10 @@ impl Notice {
         let layout = self.layout(most);
         let Size { width, height } = layout.size;
         let mut canvas = Canvas::panel(layout.size, scale, theme.bg, opacity);
-        canvas.outline(Rect::new(0.0, 0.0, width, height), 10.0, 1.0, theme.line);
+        if let Some(rect) = layout.surface {
+            canvas.surface(rect, 0.0, theme.surface);
+        }
+        canvas.outline(Rect::new(0.0, 0.0, width, height), layout.radius, 1.0, theme.line);
         if matches!(self, Self::Warning { .. }) {
             warning_icon(&mut canvas, theme, height);
         }
@@ -50,7 +53,7 @@ impl Notice {
         if let Some((rect, fraction)) = layout.meter {
             widgets::meter(&mut canvas, theme, rect, fraction, true);
         }
-        canvas.finish(10.0)
+        canvas.finish(layout.radius)
     }
 
     fn layout(&self, most: f32) -> Layout<'_> {
@@ -79,12 +82,20 @@ struct Line {
     tone: Tone,
 }
 
-#[derive(Default)]
 struct Layout<'a> {
     size: Size,
+    radius: f32,
+    /// The ground of the lines under the first.
+    surface: Option<Rect>,
     lines: Vec<Line>,
     hints: Vec<(Point, &'a KeyHint)>,
     meter: Option<(Rect, f32)>,
+}
+
+impl Default for Layout<'_> {
+    fn default() -> Self {
+        Self { size: Size::default(), radius: 10.0, surface: None, lines: Vec::new(), hints: Vec::new(), meter: None }
+    }
 }
 
 impl Layout<'_> {
@@ -178,40 +189,50 @@ fn limiter(limit: &Limiter, most: f32) -> Layout<'_> {
     layout
 }
 
+/// One line as slim as the simple F9 panel, over a thin bar. What else there
+/// is to say stands under it. The width never follows the words: they change
+/// several times a second while shaders load.
 fn progress(headline: &str, detail: Option<&str>, done: Option<(u64, u64)>, warning: Option<&str>) -> Layout<'static> {
-    const TITLE: TextStyle = TextStyle::new(Face::Heading, 17.0);
-    const SMALL: TextStyle = TextStyle::new(Face::Regular, 14.0);
-    const PAD: f32 = 18.0;
-    const WIDTH: f32 = 400.0 - 2.0 * PAD;
-    let mut layout = Layout::default();
-    let mut title_width = WIDTH;
-    let mut y = 38.0;
-    fn paragraph(layout: &mut Layout<'_>, content: &str, tone: Tone, y: &mut f32) {
-        for line in text::wrap(content, SMALL, WIDTH, 2) {
-            layout.line(PAD, *y + 10.0, line, SMALL, tone);
-            *y += 20.0;
-        }
-    }
-    if let Some(detail) = detail {
-        paragraph(&mut layout, detail, Tone::Muted, &mut y);
-    }
+    const TITLE: TextStyle = TextStyle::new(Face::SemiBold, 13.5);
+    const PERCENT: TextStyle = TextStyle::new(Face::Bold, 15.0);
+    const COUNT: TextStyle = TextStyle::new(Face::Regular, 12.0);
+    const SMALL: TextStyle = TextStyle::new(Face::Regular, 13.0);
+    const PAD: f32 = 12.0;
+    const GAP: f32 = 12.0;
+    const WIDTH: f32 = 400.0;
+    const HEIGHT: f32 = 30.0;
+    const MIDDLE: f32 = 13.0;
+    const ROW: f32 = 18.0;
+    let mut layout = Layout { radius: 7.0, ..Layout::default() };
+    let mut right = WIDTH - PAD;
+    let mut middle = HEIGHT / 2.0;
     if let Some((ready, total)) = done.filter(|&(_, total)| total > 0) {
+        middle = MIDDLE;
         let ready = ready.min(total);
         let percent = format!("{}%", u128::from(ready) * 100 / u128::from(total));
-        let x = PAD + WIDTH - text::measure(&percent, TITLE);
-        title_width = x - PAD - 10.0;
-        layout.line(x, 25.0, percent, TITLE, Tone::Normal);
-        let counts = format!("{} of {} pipelines ready", count(ready), count(total));
-        paragraph(&mut layout, &counts, Tone::Muted, &mut y);
-        layout.meter = Some((Rect::new(PAD, y + 10.0, WIDTH, 6.0), ready as f32 / total as f32));
-        y += 16.0;
+        layout.line(right - text::measure(&percent, PERCENT), middle, percent, PERCENT, Tone::Normal);
+        // Room for 100%, so that the counts stay where they are.
+        right -= text::measure("100%", PERCENT) + GAP;
+        let counts = text::fit(&format!("{} / {}", count(ready), count(total)), COUNT, right - PAD);
+        right -= text::measure(&counts, COUNT);
+        layout.line(right, middle, counts, COUNT, Tone::Muted);
+        right -= GAP;
+        layout.meter = Some((Rect::new(PAD, 23.0, WIDTH - 2.0 * PAD, 3.0), ready as f32 / total as f32));
     }
-    layout.line(PAD, 25.0, text::fit(headline, TITLE, title_width), TITLE, Tone::Normal);
-    if let Some(warning) = warning {
-        y += 6.0;
-        paragraph(&mut layout, warning, Tone::Warning, &mut y);
+    layout.line(PAD, middle, text::fit(headline, TITLE, (right - PAD).max(0.0)), TITLE, Tone::Normal);
+    let mut height = HEIGHT;
+    let more = [(detail, Tone::Muted), (warning, Tone::Warning)];
+    for (content, tone) in more.into_iter().filter_map(|(content, tone)| Some((content?, tone))) {
+        for line in text::wrap(content, SMALL, WIDTH - 2.0 * PAD, 2) {
+            layout.line(PAD, height + 4.0 + ROW / 2.0, line, SMALL, tone);
+            height += ROW;
+        }
     }
-    layout.size = Size::new(400.0, y + 16.0);
+    if height > HEIGHT {
+        height += 8.0;
+        layout.surface = Some(Rect::new(0.0, HEIGHT, WIDTH, height - HEIGHT));
+    }
+    layout.size = Size::new(WIDTH, height);
     layout
 }
 
@@ -288,15 +309,36 @@ mod tests {
         }
         let normal = notice(Some((5_607, 18_204)));
         let layout = normal.layout(1280.0);
-        assert!(layout.lines.iter().any(|line| line.text == "5,607 of 18,204 pipelines ready"));
+        assert!(layout.lines.iter().any(|line| line.text == "5,607 / 18,204"));
         assert!(layout.lines.iter().any(|line| line.text == "30%"));
         assert_eq!(count(u64::MAX), "18,446,744,073,709,551,615");
         for (ready, total) in [(u64::MAX - 1, u64::MAX), (u64::MAX, 1)] {
             let view = notice(Some((ready, total)));
             let layout = view.layout(1280.0);
             assert!((0.0..=1.0).contains(&layout.meter.unwrap().1));
-            assert!(layout.lines.iter().all(|line| line.at.x + text::measure(&line.text, line.style) <= 400.0));
+            assert!(layout.lines.iter().all(|line| line.at.x >= 0.0 && line.at.x + text::measure(&line.text, line.style) <= 400.0));
             check_picture(&view, 1280.0);
         }
+    }
+
+    #[test]
+    fn progress_is_one_slim_line_that_keeps_its_width() {
+        let notice = |headline: &str, detail: Option<&str>, ready| Notice::Progress {
+            headline: headline.into(), detail: detail.map(Into::into), done: Some((ready, 112_964)), warning: None,
+        };
+        let loading = "Loading shaders from the cache";
+        for (headline, ready) in [(loading, 0), (loading, 102_709), ("Finishing up", 112_964)] {
+            let view = notice(headline, None, ready);
+            assert_eq!(view.size(1280.0), Size::new(400.0, 30.0));
+            let layout = view.layout(1280.0);
+            // Nothing is cut and the words end before the counts begin.
+            let words = layout.lines.iter().find(|line| line.text == headline).unwrap();
+            let counts = layout.lines.iter().find(|line| line.text.contains(" / ")).unwrap();
+            assert!(words.at.x + text::measure(&words.text, words.style) < counts.at.x);
+        }
+        let more = notice(loading, Some("Compiling missing shaders"), 102_709);
+        let size = more.size(1280.0);
+        assert!(size.width == 400.0 && size.height > 30.0);
+        check_picture(&more, 1280.0);
     }
 }

@@ -62,7 +62,7 @@ To watch the opening videos, turn off **Settings → Game → Skip intro videos*
 
 ### In-game settings and performance
 
-- **F9** is the default performance overlay key. It cycles through the simple overlay, the full overlay and off. The simple overlay is one line: FPS, the rate with generated frames (FG), frame time, 1% low, GPU and whole-PC CPU load, VRAM and the game's RAM. A memory problem adds a line under it. The full view also shows the running VODKA version and plots the last 120 frames and marks hitches with a dot and their duration.
+- **F9** is the default performance overlay key. It cycles through the simple overlay, the full overlay and off. The simple overlay is one line: FPS, the rate with generated frames (FG), frame time, 1% low, GPU and whole-PC CPU load, VRAM and the game's RAM. A memory problem adds a line under it unless **Performance alerts** is off. The full view also shows the running VODKA version and plots the last 120 frames and marks hitches with a dot and their duration.
 - **F10** opens **Graphics**, **Display**, **Controls**, **Key bindings**, **DualSense**, **Controller** and **Advanced**. Click a tab, scroll the list and drag sliders, or use Tab and the arrow keys. On a controller, use the shoulder buttons and D-pad. The info panel shows when each change takes effect. Set the resolution in the launcher before starting the game.
 - To restore one setting, choose **Reset to default**, press Delete or use X on a controller. An orange dot marks a saved value that differs from the default.
 
@@ -81,7 +81,7 @@ Find these settings under **F10 → Display → Overlays**. The launcher also of
 - **Performance overlay position** moves the panel to any corner. The default is top left. Set `LARP_PANEL_POSITION` to `top-left`, `top-right`, `bottom-left` or `bottom-right` to override `panel_position`.
 - **Settings menu size** scales F10 from 75% to 115% (default 100%). `LARP_MENU_SCALE` overrides `menu_scale`.
 - **Overlay opacity** sets the background of the performance overlay, settings menu and notices from 40% to 100% (default 80%). `LARP_OVERLAY_OPACITY` overrides `overlay_opacity`. Both percentage overrides accept `85`, `85%` or `0.85`. F10 saves these choices in `settings.ini`.
-- Open **F10 → Display → Performance alerts** to change the default **Auto** mode. Press **F11** during a warning to dismiss alerts until you restart the game. **Always** shows what limits FPS at the top of the screen. In this mode, **F11** hides or shows the bar. Choose **Off** to stop alerts.
+- Open **F10 → Display → Performance alerts** to change the default **Auto** mode. Press **F11** during a warning to dismiss alerts until you restart the game. **Always** shows what limits FPS at the top of the screen. In this mode, **F11** hides or shows the bar. Choose **Off** to stop alerts, including the line under the simple overlay. The full overlay and F10 still show what limits FPS.
 
 ### First-person camera
 

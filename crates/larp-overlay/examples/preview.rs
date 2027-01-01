@@ -37,9 +37,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     save("warning-narrow", warning.draw(&theme, scale, 400.0))?;
     save("limiter", Notice::Limiter(limiter()).draw(&theme, scale, 1280.0))?;
     let progress = Notice::Progress {
-        headline: "Preparing shaders".into(),
+        headline: "Loading shaders from the cache".into(),
         detail: None,
-        done: Some((5_607, 18_204)),
+        done: Some((102_709, 112_964)),
         warning: None,
     };
     save("progress", progress.draw(&theme, scale, 1280.0))?;

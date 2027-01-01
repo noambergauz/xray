@@ -126,7 +126,7 @@ pub enum Mode {
     Auto = 0,
     /// The limiter bar at all times, alerts in its place when they hold.
     Always = 1,
-    /// Nothing outside F9 and F10.
+    /// Nothing outside the full F9 panel and F10.
     Off = 2,
 }
 
@@ -901,17 +901,19 @@ pub fn latest() -> Option<Diagnosis> {
     *LATEST.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// F11 closes the Auto banner and its duplicate in compact F9. Full F9
-/// and F10 still report the live diagnosis, even after a dismissal.
+/// Simple F9 repeats the alerts, so it is silent with them off, and F11
+/// closes the Auto banner in both. Full F9 and F10 still report the live
+/// diagnosis, even then.
 pub(super) fn panel_diagnosis(size: super::perf::Size) -> Option<Diagnosis> {
     let diagnosis = latest()?;
-    if size == super::perf::Size::Simple && mode() == Mode::Auto
-        && let Some(kind) = diagnosis.memory_alert()
-        && STATE.lock().unwrap_or_else(|e| e.into_inner()).alerts.dismissed == Some(kind)
-    {
-        return None;
-    }
-    Some(diagnosis)
+    let silent = size == super::perf::Size::Simple && match mode() {
+        Mode::Off => true,
+        Mode::Always => false,
+        Mode::Auto => diagnosis.memory_alert().is_some_and(|kind| {
+            STATE.lock().unwrap_or_else(|e| e.into_inner()).alerts.dismissed == Some(kind)
+        }),
+    };
+    (!silent).then_some(diagnosis)
 }
 
 /// The settings menu redraws when the displayed limiter or alert status changes.
@@ -1944,7 +1946,7 @@ mod tests {
     }
 
     #[test]
-    fn auto_dismissal_hides_only_the_matching_compact_warning() {
+    fn simple_panel_follows_off_and_only_the_matching_auto_dismissal() {
         use crate::overlay::perf::Size::{Full, Simple};
         let _globals = GLOBALS.lock().unwrap_or_else(|e| e.into_inner());
         let ram = Diagnosis::LowMemory { left: 1 << 30, shared: false };
@@ -1971,10 +1973,11 @@ mod tests {
                 assert_eq!(panel_diagnosis(Simple), (kind != warning).then_some(diagnosis));
                 assert_eq!(panel_diagnosis(Full), Some(diagnosis));
                 assert_eq!(latest(), Some(diagnosis));
-                for mode in [Mode::Always, Mode::Off] {
-                    set_mode(mode);
-                    assert_eq!(panel_diagnosis(Simple), Some(diagnosis));
-                }
+                set_mode(Mode::Always);
+                assert_eq!(panel_diagnosis(Simple), Some(diagnosis));
+                set_mode(Mode::Off);
+                assert_eq!(panel_diagnosis(Simple), None);
+                assert_eq!(panel_diagnosis(Full), Some(diagnosis));
                 set_mode(Mode::Auto);
             }
         }
